@@ -88,6 +88,8 @@ export default function UploadModal({
     useState<EventCategory | null>(null);
   const [isSavingMetadata, setIsSavingMetadata] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isOptimizingVideo, setIsOptimizingVideo] = useState(false);
+  const videoOptAbortRef = useRef<AbortController | null>(null);
 
   if (!isOpen) return null;
 
@@ -109,14 +111,33 @@ export default function UploadModal({
         const file = files[i];
         const fileWeight = 100 / files.length;
         const baseProgress = i * fileWeight;
+        const isVideo =
+          file.type.startsWith('video/') ||
+          /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(file.name || '');
 
         setStatusText(
           `Otimizando e calculando tamanho (${i + 1}/${files.length}): "${file.name}"...`
         );
 
-        const processed = await processAndOptimizeMedia(file, (p) => {
-          setProgress(Math.round(baseProgress + (p * fileWeight) / 100));
-        });
+        let abortSignal: AbortSignal | undefined;
+        if (isVideo) {
+          videoOptAbortRef.current = new AbortController();
+          abortSignal = videoOptAbortRef.current.signal;
+          setIsOptimizingVideo(true);
+        } else {
+          setIsOptimizingVideo(false);
+        }
+
+        const processed = await processAndOptimizeMedia(
+          file,
+          (p) => {
+            setProgress(Math.round(baseProgress + (p * fileWeight) / 100));
+          },
+          abortSignal
+        );
+
+        setIsOptimizingVideo(false);
+        videoOptAbortRef.current = null;
 
         const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const thumbSize = processed.thumbBlob.size;
@@ -147,6 +168,8 @@ export default function UploadModal({
       console.error(err);
       setErrorMsg('Erro ao preparar os arquivos. Tente novamente.');
     } finally {
+      setIsOptimizingVideo(false);
+      videoOptAbortRef.current = null;
       setIsProcessing(false);
       setStatusText('');
     }
@@ -412,6 +435,17 @@ export default function UploadModal({
               </div>
 
               <p className="text-xs text-zinc-400 text-center">{statusText}</p>
+              {isOptimizingVideo && (
+                <div className="pt-1 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => videoOptAbortRef.current?.abort()}
+                    className="px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-amber-400/60 text-xs font-semibold text-zinc-200 hover:text-amber-300 transition active:scale-95"
+                  >
+                    Pular otimização e usar vídeo original
+                  </button>
+                </div>
+              )}
             </div>
           ) : step === 'select' ? (
             <button

@@ -480,8 +480,13 @@
           <i id="lightboxFavIcon" data-lucide="heart" class="w-4 h-4 sm:w-5 sm:h-5 text-zinc-300"></i>
         </button>
 
-        <!-- Botão Baixar Mídia Atual -->
-        <button id="btnLightboxDownload" type="button" class="p-2 sm:p-2.5 rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 hover:text-white transition" title="Baixar">
+        <!-- Botão Compartilhar no Celular (Converte para JPG/MP4) -->
+        <button id="btnLightboxShare" type="button" class="p-2 sm:p-2.5 rounded-full bg-zinc-800/80 hover:bg-amber-500/20 text-zinc-200 hover:text-amber-300 transition" title="Compartilhar (JPG/MP4)">
+          <i data-lucide="share-2" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+        </button>
+
+        <!-- Botão Baixar Mídia Atual (Converte para JPG/MP4) -->
+        <button id="btnLightboxDownload" type="button" class="p-2 sm:p-2.5 rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 hover:text-white transition" title="Baixar (JPG/MP4)">
           <i data-lucide="download" class="w-4 h-4 sm:w-5 sm:h-5"></i>
         </button>
 
@@ -520,6 +525,22 @@
         title="Próxima Mídia (Seta Direita)"
       >
         <i data-lucide="chevron-right" class="w-5 h-5 sm:w-6 sm:h-6"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast de Status de Conversão / Download / Compartilhamento -->
+  <div id="downloadStatusToast" class="hidden fixed bottom-6 inset-x-3 max-w-md mx-auto z-[70] bg-zinc-900/95 backdrop-blur-md border border-zinc-700 rounded-2xl shadow-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-zinc-100">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span id="downloadToastSpinner" class="w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full animate-spin flex-shrink-0"></span>
+      <span id="downloadToastText" class="truncate font-medium">Preparando arquivo...</span>
+    </div>
+    <div id="downloadToastActions" class="hidden items-center gap-1.5 flex-shrink-0">
+      <button id="btnToastActionPrimary" type="button" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 text-zinc-950 font-bold text-xs active:scale-95 transition">
+        Compartilhar
+      </button>
+      <button id="btnToastClose" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:text-white">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
       </button>
     </div>
   </div>
@@ -701,6 +722,15 @@
               <div id="progressBar" class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
             </div>
             <p id="progressStatus" class="text-xs text-zinc-400 text-center"></p>
+            <div id="skipVideoOptWrap" class="hidden pt-1 flex justify-center">
+              <button
+                id="btnSkipVideoOpt"
+                type="button"
+                class="px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-amber-400/60 text-xs font-semibold text-zinc-200 hover:text-amber-300 transition active:scale-95"
+              >
+                Pular otimização e usar vídeo original
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1270,14 +1300,19 @@
         else btnToggleSelection.classList.add('hidden');
       }
 
-      // 4. Ações no Lightbox HD (Editar, Baixar, Apagar)
+      // 4. Ações no Lightbox HD (Editar, Compartilhar, Baixar, Apagar)
       const btnEditTitle = document.getElementById('btnEditLightboxTitle');
+      const btnShare = document.getElementById('btnLightboxShare');
       const btnDownload = document.getElementById('btnLightboxDownload');
       const btnDelete = document.getElementById('btnLightboxDelete');
 
       if (btnEditTitle) {
         if (canEdit) btnEditTitle.classList.remove('hidden');
         else btnEditTitle.classList.add('hidden');
+      }
+      if (btnShare) {
+        if (canEdit) btnShare.classList.remove('hidden');
+        else btnShare.classList.add('hidden');
       }
       if (btnDownload) {
         if (canEdit) btnDownload.classList.remove('hidden');
@@ -2005,27 +2040,451 @@
       renderGallery();
     });
 
-    // BAIXAR SELECIONADOS
-    async function triggerSingleDownload(url, filename) {
+    // TOAST DE CONVERSÃO / DOWNLOAD / COMPARTILHAMENTO
+    let toastAutoHideTimer = null;
+    function showDownloadToast(text, { loading = true, actionLabel = null, onAction = null, autoHideMs = 0 } = {}) {
+      if (toastAutoHideTimer) { clearTimeout(toastAutoHideTimer); toastAutoHideTimer = null; }
+      const toast = document.getElementById('downloadStatusToast');
+      const spinner = document.getElementById('downloadToastSpinner');
+      const textEl = document.getElementById('downloadToastText');
+      const actionsWrap = document.getElementById('downloadToastActions');
+      const primaryBtn = document.getElementById('btnToastActionPrimary');
+      if (!toast) return;
+
+      textEl.textContent = text;
+      spinner.classList.toggle('hidden', !loading);
+
+      if (actionLabel && typeof onAction === 'function') {
+        primaryBtn.textContent = actionLabel;
+        primaryBtn.onclick = () => { onAction(); };
+        actionsWrap.classList.remove('hidden');
+        actionsWrap.classList.add('flex');
+      } else {
+        primaryBtn.onclick = null;
+        actionsWrap.classList.add('hidden');
+        actionsWrap.classList.remove('flex');
+      }
+
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+
+      if (autoHideMs > 0) {
+        toastAutoHideTimer = setTimeout(hideDownloadToast, autoHideMs);
+      }
+    }
+
+    function hideDownloadToast() {
+      if (toastAutoHideTimer) { clearTimeout(toastAutoHideTimer); toastAutoHideTimer = null; }
+      const toast = document.getElementById('downloadStatusToast');
+      if (!toast) return;
+      toast.classList.add('hidden');
+      toast.classList.remove('flex');
+    }
+
+    const btnToastCloseEl = document.getElementById('btnToastClose');
+    if (btnToastCloseEl) {
+      btnToastCloseEl.addEventListener('click', hideDownloadToast);
+    }
+
+    // Converte qualquer imagem (WebP, PNG, AVIF, etc.) para JPEG (.jpg) universal para celular/WhatsApp/Galeria
+    async function convertImageBlobToJpeg(sourceBlob) {
+      let drawable = null;
+      let width = 0;
+      let height = 0;
+
       try {
-        const res = await fetch(url);
-        const blob = await res.blob();
-        const blobUrl = URL.createObjectURL(blob);
+        if (typeof createImageBitmap === 'function') {
+          drawable = await createImageBitmap(sourceBlob);
+          width = drawable.width;
+          height = drawable.height;
+        }
+      } catch (_) {
+        drawable = null;
+      }
+
+      if (!drawable) {
+        const objUrl = URL.createObjectURL(sourceBlob);
+        try {
+          drawable = await withMediaTimeout(new Promise((res, rej) => {
+            const img = new Image();
+            img.onload = () => res(img);
+            img.onerror = () => rej(new Error('Falha ao decodificar imagem'));
+            img.src = objUrl;
+          }), 8000, 'image_decode_timeout');
+          width = drawable.naturalWidth || drawable.width;
+          height = drawable.naturalHeight || drawable.height;
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
+      const ctx = canvas.getContext('2d');
+      // Fundo branco evita bordas pretas caso a imagem tenha transparência
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
+      if (drawable && typeof drawable.close === 'function') drawable.close();
+
+      const jpegBlob = await new Promise((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
+      );
+      if (!jpegBlob || jpegBlob.size === 0) {
+        throw new Error('Falha ao gerar arquivo JPEG');
+      }
+      return jpegBlob;
+    }
+
+    // Converte vídeo WebM para MP4 compatível com iPhone/Android/WhatsApp (quando o navegador suportar gravação MP4)
+    async function convertVideoBlobToMp4(sourceBlob, onProgress) {
+      const mp4Mime = getBestSupportedVideoMime(true);
+      if (!mp4Mime) {
+        return { blob: sourceBlob, ext: 'webm', mimeType: sourceBlob.type || 'video/webm', converted: false };
+      }
+
+      const url = URL.createObjectURL(sourceBlob);
+      const video = document.createElement('video');
+      video.src = url;
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', '');
+      video.preload = 'auto';
+      video.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0.01;pointer-events:none;';
+      document.body.appendChild(video);
+
+      let audioCtx = null;
+      let combinedStream = null;
+      let drawTimer = null;
+      let stallTimer = null;
+      let recorder = null;
+
+      try {
+        await withMediaTimeout(new Promise((res, rej) => {
+          if (video.readyState >= 2) { res(); return; }
+          const onReady = () => { cleanup(); res(); };
+          const onErr = () => { cleanup(); rej(new Error('webm_decode_error')); };
+          const cleanup = () => {
+            video.removeEventListener('loadeddata', onReady);
+            video.removeEventListener('canplay', onReady);
+            video.removeEventListener('error', onErr);
+          };
+          video.addEventListener('loadeddata', onReady, { once: true });
+          video.addEventListener('canplay', onReady, { once: true });
+          video.addEventListener('error', onErr, { once: true });
+          try { video.load(); } catch (_) {}
+        }), 8000, 'webm_load_timeout');
+
+        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+        const vw = Math.max(2, (video.videoWidth || 720) & ~1);
+        const vh = Math.max(2, (video.videoHeight || 1280) & ~1);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = vw;
+        canvas.height = vh;
+        const ctx = canvas.getContext('2d');
+
+        const canvasStream = canvas.captureStream(24);
+        const combinedTracks = [...canvasStream.getVideoTracks()];
+        let hasAudio = false;
+
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+            if (audioCtx.state === 'suspended') {
+              await withMediaTimeout(audioCtx.resume(), 400, 'audio_resume_timeout').catch(() => {});
+            }
+            if (audioCtx.state === 'running') {
+              const src = audioCtx.createMediaElementSource(video);
+              const dst = audioCtx.createMediaStreamDestination();
+              src.connect(dst);
+              video.muted = false;
+              video.volume = 1.0;
+              const aTracks = dst.stream.getAudioTracks();
+              if (aTracks.length > 0) {
+                combinedTracks.push(...aTracks);
+                hasAudio = true;
+              }
+            }
+          }
+        } catch (_) {
+          video.muted = true;
+        }
+
+        if (!hasAudio && (typeof video.captureStream === 'function' || typeof video.mozCaptureStream === 'function')) {
+          try {
+            const vStream = video.captureStream ? video.captureStream() : video.mozCaptureStream();
+            const aTracks = vStream.getAudioTracks();
+            if (aTracks.length > 0) combinedTracks.push(...aTracks);
+          } catch (_) {}
+        }
+
+        combinedStream = new MediaStream(combinedTracks);
+        recorder = new MediaRecorder(combinedStream, {
+          mimeType: mp4Mime,
+          videoBitsPerSecond: 1800000,
+          audioBitsPerSecond: 96000
+        });
+
+        const chunks = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        const recordingDone = new Promise((resolve, reject) => {
+          recorder.onstop = () => resolve();
+          recorder.onerror = (e) => reject(e);
+        });
+
+        video.currentTime = 0;
+        ctx.drawImage(video, 0, 0, vw, vh);
+        recorder.start(250);
+
+        drawTimer = setInterval(() => {
+          if (!video.paused && !video.ended) {
+            try { ctx.drawImage(video, 0, 0, vw, vh); } catch (_) {}
+            if (onProgress) {
+              const pct = Math.min(98, Math.max(5, Math.round((video.currentTime / duration) * 95)));
+              onProgress(pct);
+            }
+          }
+        }, 42);
+
+        try {
+          await withMediaTimeout(video.play(), 4000, 'play_timeout');
+        } catch (_) {
+          video.muted = true;
+          await withMediaTimeout(video.play(), 3000, 'play_muted_timeout');
+        }
+
+        let stalled = false;
+        await new Promise((resolve) => {
+          let done = false;
+          let lastTime = video.currentTime;
+          let lastAdvanceAt = Date.now();
+          const startedAt = Date.now();
+          const maxMs = (duration * 1000) + 6000;
+
+          const finish = (didStall = false) => {
+            if (done) return;
+            done = true;
+            stalled = didStall;
+            video.removeEventListener('ended', onEnded);
+            video.removeEventListener('error', onErr);
+            clearInterval(stallTimer);
+            resolve();
+          };
+          const onEnded = () => finish(false);
+          const onErr = () => finish(true);
+
+          video.addEventListener('ended', onEnded, { once: true });
+          video.addEventListener('error', onErr, { once: true });
+
+          stallTimer = setInterval(() => {
+            const now = Date.now();
+            if (video.currentTime > lastTime + 0.05) {
+              lastTime = video.currentTime;
+              lastAdvanceAt = now;
+            } else if (now - lastAdvanceAt > 4000 || now - startedAt > maxMs) {
+              finish(true);
+            }
+          }, 500);
+        });
+
+        clearInterval(drawTimer);
+        clearInterval(stallTimer);
+        try { video.pause(); } catch (_) {}
+
+        if (recorder.state !== 'inactive') {
+          try { recorder.stop(); } catch (_) {}
+          await withMediaTimeout(recordingDone, 3000, 'stop_timeout').catch(() => {});
+        }
+
+        if (!stalled && chunks.length > 0) {
+          const mp4Blob = new Blob(chunks, { type: 'video/mp4' });
+          if (mp4Blob.size > 0) {
+            return { blob: mp4Blob, ext: 'mp4', mimeType: 'video/mp4', converted: true };
+          }
+        }
+      } catch (err) {
+        console.warn('Não foi possível converter WebM para MP4 neste navegador:', err);
+      } finally {
+        if (drawTimer) clearInterval(drawTimer);
+        if (stallTimer) clearInterval(stallTimer);
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch (_) {}
+        if (recorder && recorder.state !== 'inactive') {
+          try { recorder.stop(); } catch (_) {}
+        }
+        if (combinedStream) combinedStream.getTracks().forEach(t => t.stop());
+        if (audioCtx) audioCtx.close().catch(() => {});
+        if (video.parentNode) video.parentNode.removeChild(video);
+        URL.revokeObjectURL(url);
+      }
+
+      return { blob: sourceBlob, ext: 'webm', mimeType: sourceBlob.type || 'video/webm', converted: false };
+    }
+
+    // Prepara mídia no formato universal para abrir e compartilhar no celular (Foto -> JPG, Vídeo -> MP4)
+    async function prepareMediaForMobile(item, onStatus) {
+      const cleanTitle = (item.title || 'lembranca').replace(/[^a-zA-Z0-9_-]/g, '_');
+      if (onStatus) onStatus('Baixando arquivo...');
+
+      const res = await fetch(item.fullUrl);
+      if (!res.ok) throw new Error('Erro ao baixar arquivo do servidor');
+      const rawBlob = await res.blob();
+
+      const isVideo = item.type === 'video' || (rawBlob.type || '').startsWith('video/');
+
+      if (!isVideo) {
+        // Converte WebP/AVIF/PNG para JPG compatível com Galeria, iPhone, Android e WhatsApp
+        if (onStatus) onStatus('Convertendo foto para JPG...');
+        try {
+          const jpgBlob = await convertImageBlobToJpeg(rawBlob);
+          return {
+            blob: jpgBlob,
+            filename: `${cleanTitle}.jpg`,
+            mimeType: 'image/jpeg',
+            ext: 'jpg'
+          };
+        } catch (imgErr) {
+          console.warn('Fallback na conversão para JPG:', imgErr);
+          const fallbackExt = item.format || 'jpg';
+          return {
+            blob: rawBlob,
+            filename: `${cleanTitle}.${fallbackExt}`,
+            mimeType: rawBlob.type || 'image/jpeg',
+            ext: fallbackExt
+          };
+        }
+      } else {
+        const isWebm = (item.format || '').toLowerCase() === 'webm' || (rawBlob.type || '').includes('webm');
+        if (!isWebm) {
+          const mp4Blob = rawBlob.type === 'video/mp4' ? rawBlob : new Blob([rawBlob], { type: 'video/mp4' });
+          return {
+            blob: mp4Blob,
+            filename: `${cleanTitle}.mp4`,
+            mimeType: 'video/mp4',
+            ext: 'mp4'
+          };
+        }
+
+        if (onStatus) onStatus('Convertendo vídeo para MP4 (compatível com celular)...');
+        const converted = await convertVideoBlobToMp4(rawBlob, (pct) => {
+          if (onStatus) onStatus(`Convertendo vídeo para MP4 (${pct}%)...`);
+        });
+        return {
+          blob: converted.blob,
+          filename: `${cleanTitle}.${converted.ext}`,
+          mimeType: converted.mimeType,
+          ext: converted.ext
+        };
+      }
+    }
+
+    function downloadBlobFile(blob, filename) {
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+    }
+
+    // Baixa um item já convertido para JPG/MP4
+    async function triggerItemDownload(item, silentToast = false) {
+      try {
+        const prepared = await prepareMediaForMobile(item, (msg) => {
+          if (!silentToast) showDownloadToast(msg, { loading: true });
+        });
+        downloadBlobFile(prepared.blob, prepared.filename);
+        if (!silentToast) {
+          showDownloadToast(`Salvo como ${prepared.filename} (pronto para celular)`, {
+            loading: false,
+            autoHideMs: 3200
+          });
+        }
+        return prepared;
+      } catch (err) {
+        console.warn('Fallback de download direto:', err);
+        const ext = item.format || (item.type === 'video' ? 'mp4' : 'jpg');
+        const cleanTitle = (item.title || 'lembranca').replace(/[^a-zA-Z0-9_-]/g, '_');
         const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      } catch {
-        const a = document.createElement('a');
-        a.href = url;
+        a.href = item.fullUrl;
         a.target = '_blank';
-        a.download = filename;
+        a.download = `${cleanTitle}.${ext}`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
+        if (!silentToast) hideDownloadToast();
+        return null;
+      }
+    }
+
+    // Converte para JPG/MP4 e abre a folha nativa de Compartilhar do celular (WhatsApp, Instagram, Salvar na Galeria)
+    async function triggerItemShare(item) {
+      try {
+        const prepared = await prepareMediaForMobile(item, (msg) => {
+          showDownloadToast(msg, { loading: true });
+        });
+
+        const file = new File([prepared.blob], prepared.filename, { type: prepared.mimeType });
+        const canNativeShare =
+          typeof navigator !== 'undefined' &&
+          typeof navigator.share === 'function' &&
+          typeof navigator.canShare === 'function' &&
+          navigator.canShare({ files: [file] });
+
+        if (canNativeShare) {
+          try {
+            hideDownloadToast();
+            await navigator.share({
+              files: [file],
+              title: item.title || 'Lembrança'
+            });
+            return;
+          } catch (shareErr) {
+            // Usuário cancelou o compartilhamento
+            if (shareErr && shareErr.name === 'AbortError') return;
+            // Se o gesto do usuário expirou durante a conversão de vídeo, oferece um botão de 1 toque
+            if (shareErr && shareErr.name === 'NotAllowedError') {
+              showDownloadToast(`${prepared.filename} pronto!`, {
+                loading: false,
+                actionLabel: 'Compartilhar agora',
+                onAction: async () => {
+                  try {
+                    hideDownloadToast();
+                    await navigator.share({ files: [file], title: item.title || 'Lembrança' });
+                  } catch (e) {
+                    if (!e || e.name !== 'AbortError') {
+                      downloadBlobFile(prepared.blob, prepared.filename);
+                    }
+                  }
+                }
+              });
+              return;
+            }
+          }
+        }
+
+        // Fallback em desktop ou navegadores sem Web Share de arquivos: baixa convertido em JPG/MP4
+        downloadBlobFile(prepared.blob, prepared.filename);
+        showDownloadToast(`Arquivo convertido (${prepared.filename}) baixado!`, {
+          loading: false,
+          autoHideMs: 3200
+        });
+      } catch (err) {
+        console.error('Erro ao compartilhar mídia:', err);
+        showDownloadToast('Não foi possível preparar o arquivo. Tentando baixar...', {
+          loading: false,
+          autoHideMs: 2500
+        });
+        await triggerItemDownload(item, true);
       }
     }
 
@@ -2043,14 +2502,18 @@
 
       for (let i = 0; i < toDownload.length; i++) {
         const item = toDownload[i];
-        btn.innerHTML = `Baixando ${i + 1}/${toDownload.length}...`;
-        const ext = item.format || (item.type === 'video' ? 'mp4' : 'webp');
-        const cleanTitle = (item.title || 'lembranca').replace(/[^a-zA-Z0-9_-]/g, '_');
-        await triggerSingleDownload(item.fullUrl, `${cleanTitle}.${ext}`);
+        btn.innerHTML = `Convertendo ${i + 1}/${toDownload.length}...`;
+        showDownloadToast(`Convertendo e baixando ${i + 1}/${toDownload.length} (${item.type === 'video' ? 'MP4' : 'JPG'})...`, { loading: true });
+        await triggerItemDownload(item, true);
         if (toDownload.length > 1) {
           await new Promise(r => setTimeout(r, 600));
         }
       }
+
+      showDownloadToast(`${toDownload.length} arquivo(s) baixado(s) em formato compatível!`, {
+        loading: false,
+        autoHideMs: 3200
+      });
 
       btn.innerHTML = originalText;
       btn.disabled = false;
@@ -2309,15 +2772,40 @@
       if (lightboxCurrentItem) openEditTitleModal(lightboxCurrentItem.id);
     });
 
-    document.getElementById('btnLightboxDownload').addEventListener('click', () => {
+    let isMediaExportBusy = false;
+
+    document.getElementById('btnLightboxShare').addEventListener('click', async () => {
       if (!canUserEdit()) {
         alert('Sua conta possui permissão apenas para visualizar a galeria.');
         return;
       }
-      if (!lightboxCurrentItem) return;
-      const ext = lightboxCurrentItem.format || (lightboxCurrentItem.type === 'video' ? 'mp4' : 'webp');
-      const cleanTitle = (lightboxCurrentItem.title || 'lembranca').replace(/[^a-zA-Z0-9_-]/g, '_');
-      triggerSingleDownload(lightboxCurrentItem.fullUrl, `${cleanTitle}.${ext}`);
+      if (!lightboxCurrentItem || isMediaExportBusy) return;
+      isMediaExportBusy = true;
+      const btn = document.getElementById('btnLightboxShare');
+      btn.disabled = true;
+      try {
+        await triggerItemShare(lightboxCurrentItem);
+      } finally {
+        btn.disabled = false;
+        isMediaExportBusy = false;
+      }
+    });
+
+    document.getElementById('btnLightboxDownload').addEventListener('click', async () => {
+      if (!canUserEdit()) {
+        alert('Sua conta possui permissão apenas para visualizar a galeria.');
+        return;
+      }
+      if (!lightboxCurrentItem || isMediaExportBusy) return;
+      isMediaExportBusy = true;
+      const btn = document.getElementById('btnLightboxDownload');
+      btn.disabled = true;
+      try {
+        await triggerItemDownload(lightboxCurrentItem, false);
+      } finally {
+        btn.disabled = false;
+        isMediaExportBusy = false;
+      }
     });
 
     document.getElementById('btnLightboxDelete').addEventListener('click', () => {
@@ -2588,177 +3076,375 @@
       };
     }
 
-    // Compressão Real de Vídeo (MP4/MOV -> WebM/MP4 com redução real de bitrate e resolução 720p/480p) + Thumbnail WebP
-    async function optimizeVideo(file, onProgress) {
+    // Helper de timeout seguro para promessas de mídia
+    function withMediaTimeout(promise, ms, label = 'timeout') {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(label)), ms);
+        Promise.resolve(promise).then(
+          (val) => { clearTimeout(timer); resolve(val); },
+          (err) => { clearTimeout(timer); reject(err); }
+        );
+      });
+    }
+
+    // Gera uma capa WebP padrão caso o navegador não consiga decodificar o frame do vídeo (ex: HEVC/MOV no Chrome)
+    async function createFallbackVideoThumb() {
+      const c = document.createElement('canvas');
+      c.width = 320;
+      c.height = 320;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 320, 320);
+      grad.addColorStop(0, '#18181b');
+      grad.addColorStop(1, '#27272a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 320, 320);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+      ctx.beginPath();
+      ctx.arc(160, 160, 52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(146, 134);
+      ctx.lineTo(146, 186);
+      ctx.lineTo(190, 160);
+      ctx.closePath();
+      ctx.fill();
+      const blob = await new Promise(r => c.toBlob(b => r(b), 'image/webp', 0.65));
+      return blob || new Blob([], { type: 'image/webp' });
+    }
+
+    // Detecta o melhor formato de vídeo compatível com celulares (prioriza MP4 antes de WebM)
+    function getBestSupportedVideoMime(mp4Only = false) {
+      if (typeof MediaRecorder === 'undefined') return '';
+      const mp4Candidates = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4'
+      ];
+      const webmCandidates = [
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp9,opus',
+        'video/webm'
+      ];
+      const list = mp4Only ? mp4Candidates : [...mp4Candidates, ...webmCandidates];
+      return list.find(m => {
+        try { return MediaRecorder.isTypeSupported(m); } catch (_) { return false; }
+      }) || '';
+    }
+
+    let currentVideoOptAbortController = null;
+
+    // Compressão Real de Vídeo com proteção contra travamentos (timeouts, detecção de travamento e fallback seguro) + Thumbnail WebP
+    async function optimizeVideo(file, onProgress, abortSignal) {
       const url = URL.createObjectURL(file);
       const video = document.createElement('video');
       video.src = url;
       video.muted = true;
+      video.defaultMuted = true;
       video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', '');
       video.preload = 'auto';
+      // Anexar temporariamente fora da tela garante decodificação de frames no iOS/Android
+      video.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0.01;pointer-events:none;';
+      document.body.appendChild(video);
 
-      await new Promise((res, rej) => {
-        video.onloadeddata = res;
-        video.onerror = () => rej(new Error('Não foi possível ler o vídeo selecionado.'));
-      });
-
-      const duration = Math.max(0.5, Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1);
-      const vw = video.videoWidth || 1080;
-      const vh = video.videoHeight || 1920;
-
-      // 1. Extrair Thumbnail leve 320x320 em WebP (qualidade 0.58 -> ~7 a 12 KB)
-      if (onProgress) onProgress(8, `Extraindo capa de "${file.name}"...`);
-      video.currentTime = Math.min(0.5, duration / 2);
-      await new Promise(res => {
-        const onSeek = () => { video.removeEventListener('seeked', onSeek); res(); };
-        video.addEventListener('seeked', onSeek);
-        setTimeout(res, 600);
-      });
-
-      const thumbCanvas = document.createElement('canvas');
-      thumbCanvas.width = 320;
-      thumbCanvas.height = 320;
-      const minSide = Math.min(vw, vh);
-      thumbCanvas.getContext('2d').drawImage(video, (vw - minSide) / 2, (vh - minSide) / 2, minSide, minSide, 0, 0, 320, 320);
-      let thumbBlob = await new Promise(r => thumbCanvas.toBlob(b => r(b), 'image/webp', 0.58));
-      if (!thumbBlob) {
-        thumbBlob = new Blob([], { type: 'image/webp' });
-      }
-
-      // 2. Calcular orçamento de bits (bitrate) para garantir que o vídeo comprimido + thumbnail + metadados
-      // fique significativamente menor que o MP4 original (~40% a 85% de redução)
-      const targetMaxTotalBytes = Math.max(32 * 1024, Math.floor(file.size * 0.58));
-      const maxVideoBudgetBytes = Math.max(24 * 1024, targetMaxTotalBytes - thumbBlob.size - FIRESTORE_DOC_OVERHEAD_BYTES);
-      const maxAllowedTotalBps = Math.floor((maxVideoBudgetBytes * 8) / duration);
-
-      const audioBps = Math.min(64000, Math.max(24000, Math.floor(maxAllowedTotalBps * 0.15)));
-      const videoBps = Math.min(1150000, Math.max(45000, maxAllowedTotalBps - audioBps));
-
-      // Ajustar resolução proporcionalmente ao bitrate alvo para máxima nitidez sem artefatos
-      const maxDim = videoBps >= 650000 ? 1280 : (videoBps >= 320000 ? 854 : 640);
-      let targetW = vw;
-      let targetH = vh;
-      if (targetW > maxDim || targetH > maxDim) {
-        const ratio = Math.min(maxDim / targetW, maxDim / targetH);
-        targetW = Math.max(2, Math.round(targetW * ratio) & ~1);
-        targetH = Math.max(2, Math.round(targetH * ratio) & ~1);
-      }
-
+      const originalExtIsWebm = (file.type || '').includes('webm') || /\.webm$/i.test(file.name || '');
+      let thumbBlob = null;
       let fullBlob = null;
-      let format = file.type.includes('webm') ? 'webm' : 'mp4';
+      let format = originalExtIsWebm ? 'webm' : 'mp4';
 
-      const mimeCandidates = [
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/webm',
-        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-        'video/mp4'
-      ];
-      const supportedMime = typeof MediaRecorder !== 'undefined'
-        ? (mimeCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '')
-        : '';
+      try {
+        if (onProgress) onProgress(6, `Lendo vídeo "${file.name}"...`);
 
-      if (supportedMime && duration <= 180) {
+        // 1. Carregar metadados/primeiro frame com timeout de segurança (evita travar em HEVC/iOS)
+        let loaded = false;
         try {
-          const workCanvas = document.createElement('canvas');
-          workCanvas.width = targetW;
-          workCanvas.height = targetH;
-          const ctx = workCanvas.getContext('2d');
+          await withMediaTimeout(new Promise((res, rej) => {
+            if (video.readyState >= 2) { res(); return; }
+            const onReady = () => { cleanup(); res(); };
+            const onErr = () => { cleanup(); rej(new Error('decode_error')); };
+            const cleanup = () => {
+              video.removeEventListener('loadeddata', onReady);
+              video.removeEventListener('canplay', onReady);
+              video.removeEventListener('error', onErr);
+            };
+            video.addEventListener('loadeddata', onReady, { once: true });
+            video.addEventListener('canplay', onReady, { once: true });
+            video.addEventListener('error', onErr, { once: true });
+            try { video.load(); } catch (_) {}
+          }), 8000, 'video_load_timeout');
+          loaded = true;
+        } catch (loadErr) {
+          console.warn('Não foi possível decodificar o vídeo localmente, usando arquivo original:', loadErr);
+        }
 
-          const canvasStream = workCanvas.captureStream(24);
-          let audioCtx = null;
-          let combinedTracks = [...canvasStream.getVideoTracks()];
-
-          // Capturar áudio original sem tocar som alto nos alto-falantes do usuário
-          try {
-            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            if (AudioContextClass) {
-              audioCtx = new AudioContextClass();
-              const sourceNode = audioCtx.createMediaElementSource(video);
-              const destNode = audioCtx.createMediaStreamDestination();
-              sourceNode.connect(destNode);
-              video.muted = false;
-              video.volume = 1.0;
-              combinedTracks.push(...destNode.stream.getAudioTracks());
-            }
-          } catch (_) {
-            video.muted = true;
-          }
-
-          const combinedStream = new MediaStream(combinedTracks);
-          const recorder = new MediaRecorder(combinedStream, {
-            mimeType: supportedMime,
-            videoBitsPerSecond: videoBps,
-            audioBitsPerSecond: audioBps
-          });
-
-          const chunks = [];
-          recorder.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        if (!loaded) {
+          thumbBlob = await createFallbackVideoThumb();
+          fullBlob = new Blob([file], { type: originalExtIsWebm ? 'video/webm' : 'video/mp4' });
+          if (onProgress) onProgress(100, `Vídeo "${file.name}" pronto (original).`);
+          return {
+            fullBlob,
+            thumbBlob,
+            previewUrl: URL.createObjectURL(thumbBlob),
+            type: 'video',
+            format,
+            originalSize: file.size,
+            optimizedSize: fullBlob.size,
+            thumbSize: thumbBlob.size,
+            totalBytesToAdd: fullBlob.size + thumbBlob.size + FIRESTORE_DOC_OVERHEAD_BYTES
           };
+        }
 
-          const recordingDone = new Promise((resolve, reject) => {
-            recorder.onstop = () => resolve();
-            recorder.onerror = (e) => reject(e);
-          });
+        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+        const vw = video.videoWidth || 1080;
+        const vh = video.videoHeight || 1920;
 
-          video.currentTime = 0;
-          await new Promise(res => {
-            const onSeek0 = () => { video.removeEventListener('seeked', onSeek0); res(); };
-            video.addEventListener('seeked', onSeek0);
-            setTimeout(res, 400);
-          });
-
-          if (audioCtx && audioCtx.state === 'suspended') {
-            await audioCtx.resume().catch(() => {});
+        // 2. Extrair Thumbnail leve 320x320 em WebP (qualidade 0.58 -> ~7 a 12 KB)
+        if (onProgress) onProgress(10, `Extraindo capa de "${file.name}"...`);
+        try {
+          const seekTarget = Math.min(0.5, duration / 2);
+          if (seekTarget > 0.05) {
+            await withMediaTimeout(new Promise((res) => {
+              const onSeek = () => { video.removeEventListener('seeked', onSeek); res(); };
+              video.addEventListener('seeked', onSeek, { once: true });
+              try { video.currentTime = seekTarget; } catch (_) { res(); }
+            }), 1500, 'seek_timeout').catch(() => {});
           }
 
-          ctx.drawImage(video, 0, 0, targetW, targetH);
-          recorder.start(200);
+          const thumbCanvas = document.createElement('canvas');
+          thumbCanvas.width = 320;
+          thumbCanvas.height = 320;
+          const minSide = Math.min(vw, vh);
+          thumbCanvas.getContext('2d').drawImage(video, (vw - minSide) / 2, (vh - minSide) / 2, minSide, minSide, 0, 0, 320, 320);
+          thumbBlob = await new Promise(r => thumbCanvas.toBlob(b => r(b), 'image/webp', 0.58));
+        } catch (_) {}
 
-          const drawTimer = setInterval(() => {
-            if (!video.paused && !video.ended) {
-              ctx.drawImage(video, 0, 0, targetW, targetH);
-              if (onProgress) {
-                const pct = Math.min(98, Math.max(10, Math.round((video.currentTime / duration) * 90) + 8));
-                onProgress(pct, `Comprimindo vídeo "${file.name}" (${pct}%)...`);
+        if (!thumbBlob || thumbBlob.size === 0) {
+          thumbBlob = await createFallbackVideoThumb();
+        }
+
+        // 3. Regras de segurança para evitar travamentos em vídeos muito longos ou já pequenos
+        const supportedMime = getBestSupportedVideoMime(false);
+        const shouldCompress =
+          Boolean(supportedMime) &&
+          duration <= 90 &&
+          file.size > 1.5 * 1024 * 1024 &&
+          !(abortSignal && abortSignal.aborted);
+
+        if (shouldCompress) {
+          const targetMaxTotalBytes = Math.max(32 * 1024, Math.floor(file.size * 0.58));
+          const maxVideoBudgetBytes = Math.max(24 * 1024, targetMaxTotalBytes - thumbBlob.size - FIRESTORE_DOC_OVERHEAD_BYTES);
+          const maxAllowedTotalBps = Math.floor((maxVideoBudgetBytes * 8) / Math.max(0.5, duration));
+
+          const audioBps = Math.min(64000, Math.max(24000, Math.floor(maxAllowedTotalBps * 0.15)));
+          const videoBps = Math.min(1150000, Math.max(60000, maxAllowedTotalBps - audioBps));
+
+          const maxDim = videoBps >= 650000 ? 1280 : (videoBps >= 320000 ? 854 : 640);
+          let targetW = vw;
+          let targetH = vh;
+          if (targetW > maxDim || targetH > maxDim) {
+            const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+            targetW = Math.max(2, Math.round(targetW * ratio) & ~1);
+            targetH = Math.max(2, Math.round(targetH * ratio) & ~1);
+          }
+
+          let audioCtx = null;
+          let combinedStream = null;
+          let drawTimer = null;
+          let stallTimer = null;
+          let recorder = null;
+          let abortedOrStalled = false;
+
+          try {
+            const workCanvas = document.createElement('canvas');
+            workCanvas.width = targetW;
+            workCanvas.height = targetH;
+            const ctx = workCanvas.getContext('2d');
+
+            const canvasStream = workCanvas.captureStream(24);
+            const combinedTracks = [...canvasStream.getVideoTracks()];
+            let hasAudioTrack = false;
+
+            // Tenta capturar áudio original sem travar no AudioContext.resume()
+            try {
+              const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+              if (AudioContextClass) {
+                audioCtx = new AudioContextClass();
+                if (audioCtx.state === 'suspended') {
+                  await withMediaTimeout(audioCtx.resume(), 400, 'audio_resume_timeout').catch(() => {});
+                }
+                if (audioCtx.state === 'running') {
+                  const sourceNode = audioCtx.createMediaElementSource(video);
+                  const destNode = audioCtx.createMediaStreamDestination();
+                  sourceNode.connect(destNode);
+                  video.muted = false;
+                  video.volume = 1.0;
+                  const aTracks = destNode.stream.getAudioTracks();
+                  if (aTracks.length > 0) {
+                    combinedTracks.push(...aTracks);
+                    hasAudioTrack = true;
+                  }
+                }
+              }
+            } catch (_) {
+              video.muted = true;
+            }
+
+            // Se não conseguiu capturar o áudio via AudioContext, tenta captureStream nativo do <video>
+            if (!hasAudioTrack && (typeof video.captureStream === 'function' || typeof video.mozCaptureStream === 'function')) {
+              try {
+                const vStream = video.captureStream ? video.captureStream() : video.mozCaptureStream();
+                const aTracks = vStream.getAudioTracks();
+                if (aTracks.length > 0) {
+                  combinedTracks.push(...aTracks);
+                  hasAudioTrack = true;
+                }
+              } catch (_) {}
+            }
+
+            combinedStream = new MediaStream(combinedTracks);
+            recorder = new MediaRecorder(combinedStream, {
+              mimeType: supportedMime,
+              videoBitsPerSecond: videoBps,
+              audioBitsPerSecond: audioBps
+            });
+
+            const chunks = [];
+            recorder.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+            };
+
+            const recordingDone = new Promise((resolve, reject) => {
+              recorder.onstop = () => resolve();
+              recorder.onerror = (e) => reject(e);
+            });
+
+            // Volta para 0s com timeout curto
+            await withMediaTimeout(new Promise((res) => {
+              if (video.currentTime <= 0.05) { res(); return; }
+              const onSeek0 = () => { video.removeEventListener('seeked', onSeek0); res(); };
+              video.addEventListener('seeked', onSeek0, { once: true });
+              try { video.currentTime = 0; } catch (_) { res(); }
+            }), 1000, 'seek0_timeout').catch(() => {});
+
+            ctx.drawImage(video, 0, 0, targetW, targetH);
+            recorder.start(250);
+
+            drawTimer = setInterval(() => {
+              if (!video.paused && !video.ended) {
+                try { ctx.drawImage(video, 0, 0, targetW, targetH); } catch (_) {}
+                if (onProgress) {
+                  const pct = Math.min(97, Math.max(12, Math.round((video.currentTime / duration) * 85) + 12));
+                  onProgress(pct, `Otimizando vídeo "${file.name}" (${pct}%)...`);
+                }
+              }
+            }, 42);
+
+            // Inicia reprodução com timeout de segurança (se falhar por autoplay sem mudo, tenta mudo ou faz fallback)
+            try {
+              await withMediaTimeout(video.play(), 4000, 'play_timeout');
+            } catch (playErr) {
+              if (!video.muted) {
+                video.muted = true;
+                await withMediaTimeout(video.play(), 3000, 'play_muted_timeout');
+              } else {
+                throw playErr;
               }
             }
-          }, 40);
 
-          await video.play();
-          await new Promise((resolve) => {
-            video.onended = resolve;
-            // Timeout de segurança caso o evento onended atrase
-            setTimeout(resolve, (duration * 1000) + 2500);
-          });
+            // Aguarda término com detector de travamento (stall detector) e suporte a "Pular otimização"
+            await new Promise((resolve) => {
+              let finished = false;
+              let lastTime = video.currentTime;
+              let lastAdvanceAt = Date.now();
+              const startedAt = Date.now();
+              const maxTotalMs = (duration * 1000) + 6000;
 
-          clearInterval(drawTimer);
-          if (recorder.state !== 'inactive') recorder.stop();
-          await recordingDone;
+              const finish = (didAbort = false) => {
+                if (finished) return;
+                finished = true;
+                if (didAbort) abortedOrStalled = true;
+                video.removeEventListener('ended', onEnded);
+                video.removeEventListener('error', onErr);
+                if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
+                clearInterval(stallTimer);
+                resolve();
+              };
 
-          combinedStream.getTracks().forEach(t => t.stop());
-          if (audioCtx) audioCtx.close().catch(() => {});
+              const onEnded = () => finish(false);
+              const onErr = () => finish(true);
+              const onAbort = () => finish(true);
 
-          const outType = supportedMime.includes('webm') ? 'video/webm' : 'video/mp4';
-          const compressedCandidate = new Blob(chunks, { type: outType });
+              video.addEventListener('ended', onEnded, { once: true });
+              video.addEventListener('error', onErr, { once: true });
+              if (abortSignal) {
+                if (abortSignal.aborted) { finish(true); return; }
+                abortSignal.addEventListener('abort', onAbort, { once: true });
+              }
 
-          if (compressedCandidate.size > 0 && (compressedCandidate.size + thumbBlob.size + FIRESTORE_DOC_OVERHEAD_BYTES) < file.size) {
-            fullBlob = compressedCandidate;
-            format = outType.includes('webm') ? 'webm' : 'mp4';
+              stallTimer = setInterval(() => {
+                const now = Date.now();
+                if (video.currentTime > lastTime + 0.05) {
+                  lastTime = video.currentTime;
+                  lastAdvanceAt = now;
+                } else if (now - lastAdvanceAt > 4000) {
+                  console.warn('Compressão de vídeo travou na reprodução; usando vídeo original.');
+                  finish(true);
+                } else if (now - startedAt > maxTotalMs) {
+                  finish(true);
+                }
+              }, 500);
+            });
+
+            clearInterval(drawTimer);
+            clearInterval(stallTimer);
+            try { video.pause(); } catch (_) {}
+
+            if (recorder.state !== 'inactive') {
+              try { recorder.stop(); } catch (_) {}
+              await withMediaTimeout(recordingDone, 3000, 'recorder_stop_timeout').catch(() => {});
+            }
+
+            if (!abortedOrStalled) {
+              const outType = supportedMime.includes('mp4') ? 'video/mp4' : 'video/webm';
+              const compressedCandidate = new Blob(chunks, { type: outType });
+
+              if (compressedCandidate.size > 0 && (compressedCandidate.size + thumbBlob.size + FIRESTORE_DOC_OVERHEAD_BYTES) < file.size) {
+                fullBlob = compressedCandidate;
+                format = outType === 'video/mp4' ? 'mp4' : 'webm';
+              }
+            }
+          } catch (compErr) {
+            console.warn('Fallback para vídeo original após aviso na compressão:', compErr);
+          } finally {
+            if (drawTimer) clearInterval(drawTimer);
+            if (stallTimer) clearInterval(stallTimer);
+            try { video.pause(); } catch (_) {}
+            if (recorder && recorder.state !== 'inactive') {
+              try { recorder.stop(); } catch (_) {}
+            }
+            if (combinedStream) combinedStream.getTracks().forEach(t => t.stop());
+            if (audioCtx) audioCtx.close().catch(() => {});
           }
-        } catch (compErr) {
-          console.warn('Aviso na compressão de vídeo:', compErr);
         }
+      } finally {
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch (_) {}
+        if (video.parentNode) video.parentNode.removeChild(video);
+        URL.revokeObjectURL(url);
       }
 
-      URL.revokeObjectURL(url);
+      if (!thumbBlob) {
+        thumbBlob = await createFallbackVideoThumb();
+      }
 
       if (!fullBlob) {
-        const isWebm = file.type.includes('webm');
-        format = isWebm ? 'webm' : 'mp4';
-        fullBlob = new Blob([file], { type: isWebm ? 'video/webm' : 'video/mp4' });
+        format = originalExtIsWebm ? 'webm' : 'mp4';
+        fullBlob = new Blob([file], { type: originalExtIsWebm ? 'video/webm' : 'video/mp4' });
       }
+
+      if (onProgress) onProgress(100, `Vídeo "${file.name}" pronto!`);
 
       return {
         fullBlob,
@@ -2784,16 +3470,21 @@
       uploadModal.classList.add('flex');
     }
     function closeUploadModal() {
+      if (currentVideoOptAbortController) {
+        currentVideoOptAbortController.abort();
+        currentVideoOptAbortController = null;
+      }
       uploadModal.classList.add('hidden');
       uploadModal.classList.remove('flex');
       document.getElementById('stepSelect').classList.remove('hidden');
       document.getElementById('stepMetadataForm').classList.add('hidden');
       document.getElementById('progressContainer').classList.add('hidden');
+      document.getElementById('skipVideoOptWrap').classList.add('hidden');
       document.getElementById('preUploadSummaryBox').classList.add('hidden');
       document.getElementById('btnTriggerFile').classList.remove('hidden');
       document.getElementById('uploadErrorBox').classList.add('hidden');
       document.getElementById('uploadHeaderTitle').textContent = 'Enviar Fotos e Vídeos';
-      document.getElementById('uploadHeaderSub').textContent = 'Conversão automática para WebP e WebM/MP4';
+      document.getElementById('uploadHeaderSub').textContent = 'Conversão automática para WebP e MP4';
       preparedPreUploadItems = [];
       stagedUploads = [];
       chosenModalCategory = null;
@@ -2805,6 +3496,11 @@
     document.getElementById('btnCloseUploadModal').addEventListener('click', closeUploadModal);
     document.getElementById('btnTriggerFile').addEventListener('click', () => document.getElementById('fileInput').click());
     document.getElementById('btnReselectFiles').addEventListener('click', () => document.getElementById('fileInput').click());
+    document.getElementById('btnSkipVideoOpt').addEventListener('click', () => {
+      if (currentVideoOptAbortController) {
+        currentVideoOptAbortController.abort();
+      }
+    });
 
     // 1. AO ESCOLHER ARQUIVOS: OTIMIZA LOCALMENTE E EXIBE O TAMANHO TOTAL ANTES DO UPLOAD
     document.getElementById('fileInput').addEventListener('change', async (e) => {
@@ -2821,6 +3517,7 @@
       `;
 
       preparedPreUploadItems = [];
+      const skipWrap = document.getElementById('skipVideoOptWrap');
 
       try {
         for (let i = 0; i < files.length; i++) {
@@ -2837,9 +3534,20 @@
 
           updateItemProgress(5, `Preparando "${file.name}"...`);
 
-          const processed = isVideoFile
-            ? await optimizeVideo(file, updateItemProgress)
-            : await optimizeImage(file, updateItemProgress);
+          let processed;
+          if (isVideoFile) {
+            currentVideoOptAbortController = new AbortController();
+            skipWrap.classList.remove('hidden');
+            try {
+              processed = await optimizeVideo(file, updateItemProgress, currentVideoOptAbortController.signal);
+            } finally {
+              skipWrap.classList.add('hidden');
+              currentVideoOptAbortController = null;
+            }
+          } else {
+            skipWrap.classList.add('hidden');
+            processed = await optimizeImage(file, updateItemProgress);
+          }
 
           preparedPreUploadItems.push({
             tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2858,6 +3566,7 @@
         errBox.classList.remove('hidden');
         document.getElementById('btnTriggerFile').classList.remove('hidden');
         document.getElementById('progressContainer').classList.add('hidden');
+        skipWrap.classList.add('hidden');
       }
     });
 

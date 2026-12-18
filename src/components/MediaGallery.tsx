@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Share2,
   Trash2,
   CheckSquare,
   Edit3,
@@ -22,6 +23,7 @@ import {
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { ref, deleteObject } from 'firebase/storage';
 import { db, storage, isFirebaseConfigured } from '@/lib/firebase';
+import { prepareMediaForMobile } from '@/lib/mediaOptimizer';
 import { EventCategory, MediaItem, ViewMode } from '@/types/media';
 
 interface MediaGalleryProps {
@@ -139,22 +141,21 @@ export default function MediaGallery({ items }: MediaGalleryProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedHdItem, navigateLightbox]);
 
-  // Download Individual
+  // Download Individual (converte Foto -> JPG, Vídeo WebM -> MP4 para compatibilidade com celular)
   const triggerDownload = async (item: MediaItem) => {
-    const ext = item.format || (item.type === 'video' ? 'mp4' : 'webp');
-    const cleanTitle = (item.title || 'lembranca').replace(/[^a-zA-Z0-9_-]/g, '_');
     try {
-      const res = await fetch(item.fullUrl);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const prepared = await prepareMediaForMobile(item);
+      const url = URL.createObjectURL(prepared.blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${cleanTitle}.${ext}`;
+      a.download = prepared.filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch {
+      const ext = item.format || (item.type === 'video' ? 'mp4' : 'jpg');
+      const cleanTitle = (item.title || 'lembranca').replace(/[^a-zA-Z0-9_-]/g, '_');
       const a = document.createElement('a');
       a.href = item.fullUrl;
       a.target = '_blank';
@@ -162,6 +163,37 @@ export default function MediaGallery({ items }: MediaGalleryProps) {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+    }
+  };
+
+  // Compartilhar Individual no Celular (converte Foto -> JPG, Vídeo WebM -> MP4 e abre Web Share API)
+  const triggerShare = async (item: MediaItem) => {
+    try {
+      const prepared = await prepareMediaForMobile(item);
+      const file = new File([prepared.blob], prepared.filename, {
+        type: prepared.mimeType,
+      });
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({ files: [file], title: item.title || 'Lembrança' });
+        return;
+      }
+      const url = URL.createObjectURL(prepared.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = prepared.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        await triggerDownload(item);
+      }
     }
   };
 
@@ -653,12 +685,22 @@ export default function MediaGallery({ items }: MediaGalleryProps) {
                 />
               </button>
 
+              {/* Compartilhar */}
+              <button
+                type="button"
+                onClick={() => triggerShare(selectedHdItem)}
+                className="p-2.5 rounded-full bg-zinc-800/80 text-zinc-200 hover:text-amber-300 hover:bg-amber-500/20 transition"
+                title="Compartilhar (JPG/MP4)"
+              >
+                <Share2 className="w-5 h-5" />
+              </button>
+
               {/* Baixar */}
               <button
                 type="button"
                 onClick={() => triggerDownload(selectedHdItem)}
                 className="p-2.5 rounded-full bg-zinc-800/80 text-zinc-200 hover:text-white hover:bg-zinc-700 transition"
-                title="Baixar mídia"
+                title="Baixar mídia (JPG/MP4)"
               >
                 <Download className="w-5 h-5" />
               </button>
